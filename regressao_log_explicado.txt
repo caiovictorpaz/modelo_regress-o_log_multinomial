@@ -1,0 +1,186 @@
+################################################################################
+################################################################################
+## INSTALANDO E CHAMANDO OS PACOTES NECESSÁRIOS
+
+
+
+install.packages("nnet")
+library(nnet)
+
+install.packages("ggeffects")
+library(ggeffects)
+library(ggplot2)
+
+
+
+
+################################################################################
+## carregando a planilha
+
+dados <-read.table("medida_ovopositor.txt", h = T , stringsAsFactors = T)
+
+# 1. CRIAR DADOS DE EXEMPLO
+# --------------------------------------------------------------------------
+
+# Prever 'grupo_fungo' usando as variáveis contínuas
+modelo_fungos <- multinom(grupo_fungo ~ soma_medidas,
+                          data = dados,
+                          MaxNWts = 2000) # Aumentar MaxNWts se necessário para convergência
+
+## MaxNWts é um parâmetro de controle na função multinom que define o limite superior para o número de coeficientes que o modelo pode estimar. Você só precisa alterá-lo (aumentá-lo) se o seu modelo for muito complexo (muitas categorias na variável dependente ou muitos preditores) e exceder o limite padrão, resultando em um erro.
+
+# 3. ANALISAR O RESUMO DO MODELO
+# --------------------------------------------------------------------------
+summary_modelo_fungos <- summary(modelo_fungos)
+print("Resumo do Modelo Multinomial:")
+print(summary_modelo_fungos)
+
+# Coeficientes (log-odds relativos à categoria de referência)
+print("Coeficientes:")
+print(coef(modelo_fungos))
+
+### por padrão, a primeira categoria da variável dependente (no caso, o grupo 2) é usado como categoria de referência.
+#Os coeficientes mostram o log da razão de chances (log-odds) de pertencer a uma categoria #específica em comparação com a categoria de referência, para cada unidade de mudança na #variável preditora.
+#
+#Por exemplo, para o grupo quatro vs grupo dois: o coeficiente da soma de medidas é 23.146266. Isso #significa que, para cada aumento de uma unidade na soma das medidas o log-odds de um fungo ser do grupo 4 em 23.146266.
+
+# Odds Ratios (exponencial dos coeficientes)
+odds_ratios_fungos <- exp(coef(modelo_fungos))
+print("Odds Ratios:")
+print(odds_ratios_fungos)
+
+# Calcular estatísticas z e p-values (aproximados)
+z_stats_fungos <- summary_modelo_fungos$coefficients / summary_modelo_fungos$standard.errors
+p_values_fungos <- (1 - pnorm(abs(z_stats_fungos), 0, 1)) * 2
+
+print("Estatísticas z:")
+print(z_stats_fungos)
+print("Valores-p aproximados:")
+print(p_values_fungos)
+
+##########
+#A função summary() para multinom não mostra diretamente os p-values. Você pode calculá-los #usando os coeficientes e os erros padrão (assumindo uma distribuição normal para a #estatística z).
+
+
+# 4. FAZER PREVISÕES
+# --------------------------------------------------------------------------
+# Prever as probabilidades para cada categoria
+probabilidades_pred_fungos <- predict(modelo_fungos, newdata = dados, type = "probs")
+print("Probabilidades Preditas (primeiras 6 linhas):")
+head(probabilidades_pred_fungos)
+
+##########
+#Calcula as probabilidades (%) de para cada fungo pertencer a determinado grupo e reotrna o valor em % 
+
+# Prever a classe (categoria mais provável)
+classes_pred_fungos <- predict(modelo_fungos, newdata = dados, type = "class")
+print("Classes Preditas (primeiras 6):")
+head(classes_pred_fungos)
+
+##########
+#O computador dá o palpite final e diz qual grupo ele acha que o fungo é, escolhendo o que #teve a maior chance de acordo com a probabilidade anterior
+#
+
+# 5. AVALIAR O MODELO
+# --------------------------------------------------------------------------
+# Matriz de confusão
+tabela_confusao_fungos <- table(Observado = dados$grupo_fungo, Previsto = classes_pred_fungos)
+print("Matriz de Confusão:")
+print(tabela_confusao_fungos)
+
+# Calcular a acurácia
+acuracia_fungos <- sum(diag(tabela_confusao_fungos)) / sum(tabela_confusao_fungos)
+print(paste("Acurácia do Modelo:", round(acuracia_fungos * 100, 2), "%"))
+
+######################
+# FAZENDO O GRÁFICO #
+
+library(ggeffects)
+
+efeitos_previstos <- ggpredict(modelo_fungos, terms = "soma_medidas")
+
+# --- 4. Gerar o gráfico com ggplot2 ---
+ggplot(efeitos_previstos, aes(x = x, y = predicted, color = response.level)) +
+  geom_line(size = 1) + # Adiciona as linhas das probabilidades
+  labs(
+    x = "Comprimento da Genitália (mm)",
+    y = "Probabilidade Prevista de Oviposição",
+    color = "Tipo de Fungo"
+  ) +
+  theme_classic() + # Um tema limpo para o gráfico
+  scale_color_viridis_d()+ geom_jitter() # Usa uma paleta de cores agradável
+
+###############################################################################
+
+library(ggplot2)
+
+# Supondo que 'dados' já está carregado do seu script anterior
+# dados <- read.table("medida_ovopositor.txt", h = T , stringsAsFactors = T)
+
+
+library(ggeffects)
+library(ggplot2)
+
+# Certifique-se de que seu modelo 'modelo_fungos' está ajustado
+# (assumindo que você executou as linhas anteriores do seu script: leitura dos dados e ajuste do modelo multinom)
+
+# 1. Calcular os efeitos previstos do modelo
+# Isso gera um dataframe com as probabilidades previstas para cada grupo de fungo
+# ao longo do range da 'soma_medidas'.
+efeitos_previstos <- ggpredict(modelo_fungos, terms = "soma_medidas")
+
+# 2. Gerar o gráfico com facetamento para cada tipo de fungo
+ggplot(efeitos_previstos, aes(x = x, y = predicted)) +
+  geom_line(aes(color = response.level), size = 1.2) + # A cor ainda diferencia, mas cada grupo terá seu painel
+ 
+  labs(
+    title = "Probabilidade Prevista do Grupo de Fungo vs. Comprimento da Genitália",
+    x = "Comprimento da Genitália (mm)",
+    y = "Probabilidade Prevista"
+  ) +
+  theme_minimal() +
+  scale_color_viridis_d(name = "Tipo de Fungo") + # Adiciona o nome da legenda de cor
+  theme(plot.title = element_text(hjust = 0.5)) +
+  # A chave para separar em 4 gráficos: facet_wrap()
+  facet_wrap(~ response.level, scales = "free_y") # Cria um painel para cada 'response.level'
+# scales = "free_y" ajusta o eixo Y para cada painel,
+# mas cuidado: pode dificultar comparações diretas.
+# Se preferir que todos os Y sejam iguais, remova-o.
+
+
+library(ggeffects)
+library(ggplot2)
+
+library(hrbrthemes)
+
+# Certifique-se de que seu modelo 'modelo_fungos' está ajustado
+# (assumindo que você executou as linhas anteriores do seu script, como a leitura dos dados e o ajuste do modelo multinom)
+
+# 1. Calcular os efeitos previstos do modelo
+# Isso gera um dataframe com as probabilidades previstas para cada grupo de fungo
+# ao longo do range da 'soma_medidas'.
+efeitos_previstos <- ggpredict(modelo_fungos, terms = "soma_medidas")
+
+# 2. Gerar o gráfico com facetamento para cada tipo de fungo, com escala Y fixa
+ggplot(efeitos_previstos, aes(x = x, y = predicted)) +
+  geom_line(aes(color = response.level), size = 1.2) + # A cor ainda diferencia, mas cada grupo terá seu painel
+  
+  labs(
+    title = "Probabilidade Prevista do Grupo de Fungo vs. Comprimento da Genitália",
+    x = "Comprimento da Genitália (mm)",
+    y = "Probabilidade Prevista" # O eixo Y agora tem a mesma escala em todos os painéis
+  ) +
+  geom_point(shape=21, color="black", fill="#69b3a2", size=6) +
+  theme_ipsum() +
+  scale_color_viridis_d(name = "Tipo de Fungo") + # Adiciona o nome da legenda de cor
+  theme(plot.title = element_text(hjust = 0.5)) +
+  # A chave para separar em 4 gráficos e manter a mesma escala Y é facet_wrap(~ response.level)
+  # Sem 'scales = "free_y"', o padrão é 'scales = "fixed"', que mantém as escalas iguais.
+  facet_wrap(~ response.level)
+
+
+
+
+
+
+
